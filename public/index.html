@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Crypto Pulse</title>
+    <link rel="stylesheet" href="/styles.css" />
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js" defer></script>
+  </head>
+  <body>
+    <div class="backdrop">
+      <div class="orb orb-1"></div>
+      <div class="orb orb-2"></div>
+    </div>
+    <nav class="tabs">
+      <button class="tab active" data-view="market">Market</button>
+      <button class="tab" data-view="portfolio">Portfolio</button>
+    </nav>
+
+    <section id="marketView" class="view visible">
+      <header class="hero">
+        <div class="brand">
+          <div class="logo">◎</div>
+          <div>
+            <p class="eyebrow">Live market pulse</p>
+            <h1>Track the top cryptocurrencies</h1>
+            <p class="subtitle">
+              Real-time prices, market caps, and 24h movement pulled straight from CoinMarketCap.
+            </p>
+          </div>
+        </div>
+        <div class="hero-cta">
+          <button id="refreshBtn" class="button ghost">Refresh now</button>
+          <div class="pill">
+            <span class="dot"></span>
+            <span id="statusText">Connecting to market feed…</span>
+          </div>
+        </div>
+      </header>
+
+      <main class="panel">
+        <div class="controls">
+          <div class="search">
+            <label for="searchInput">Search</label>
+            <input
+              id="searchInput"
+              type="search"
+              placeholder="Find by name or ticker (e.g., BTC, ETH)"
+              autocomplete="off"
+            />
+          </div>
+          <div class="meta">
+            <span>Last update:</span>
+            <strong id="lastUpdated">–</strong>
+          </div>
+        </div>
+
+        <div class="table-wrapper">
+          <table>
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Name</th>
+                <th>Price</th>
+                <th>24h</th>
+                <th>Market Cap</th>
+                <th>Volume 24h</th>
+                <th>Supply</th>
+              </tr>
+            </thead>
+            <tbody id="tableBody">
+              <tr>
+                <td colspan="7" class="placeholder">Loading market data…</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="disclaimer">
+          Data refreshed from CoinMarketCap’s latest listings. Values shown in USD.
+        </p>
+      </main>
+    </section>
+
+    <section id="portfolioView" class="view hidden">
+      <header class="hero hero-compact">
+        <div class="brand">
+          <div class="logo">◎</div>
+          <div>
+            <p class="eyebrow">Your stack</p>
+            <h1>Manage your portfolio</h1>
+            <p class="subtitle">
+              Add coins you own, track cost basis, and watch live P/L alongside market moves.
+            </p>
+          </div>
+        </div>
+        <div class="hero-cta">
+          <button id="addEntryBtn" class="button">Add coin</button>
+        </div>
+      </header>
+
+      <main class="panel">
+        <div id="portfolioForm" class="portfolio-form hidden">
+          <div class="form-grid">
+            <div class="field">
+              <label for="coinSelect">Coin</label>
+              <select id="coinSelect">
+                <option value="">Select coin</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="amountInput">Amount</label>
+              <input id="amountInput" type="number" step="any" min="0" placeholder="e.g., 1.25" />
+            </div>
+            <div class="field">
+              <label for="buyInput">Avg buy price (USD)</label>
+              <input id="buyInput" type="number" step="any" min="0" placeholder="e.g., 22000" />
+            </div>
+          </div>
+          <div class="form-actions">
+            <button id="saveEntryBtn" class="button">Save</button>
+            <button id="cancelEntryBtn" class="button ghost" type="button">Cancel</button>
+          </div>
+        </div>
+
+        <div class="portfolio-summary" id="portfolioSummary">
+          <div class="stat">
+            <label>Total value</label>
+            <strong id="summaryValue">—</strong>
+          </div>
+          <div class="stat">
+            <label>Total cost</label>
+            <strong id="summaryCost">—</strong>
+          </div>
+          <div class="stat">
+            <label>Unrealized P/L</label>
+            <strong id="summaryPL">—</strong>
+          </div>
+        </div>
+
+        <div class="table-wrapper">
+          <table>
+            <thead>
+              <tr>
+                <th>Coin</th>
+                <th>Amount</th>
+                <th>Buy price</th>
+                <th>Current</th>
+                <th>Value</th>
+                <th>P/L</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="portfolioBody">
+              <tr>
+                <td colspan="7" class="placeholder">No holdings yet. Add your first coin.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </main>
+    </section>
+
+    <div id="detailOverlay" class="modal hidden">
+      <div class="modal-backdrop"></div>
+      <div class="modal-card">
+        <button id="closeDetail" class="close-button" aria-label="Close detail panel">×</button>
+        <div id="detailContent" class="modal-content">
+          <p class="placeholder">Loading…</p>
+        </div>
+      </div>
+    </div>
+
+    <script src="/app.js"></script>
+  </body>
+</html>

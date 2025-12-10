@@ -1,0 +1,9 @@
+{
+  "name": "crypto-site",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Simple cryptocurrency listings site using CoinMarketCap API",
+  "scripts": {
+    "start": "node server.js"
+  }
+}
