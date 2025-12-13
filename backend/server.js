@@ -2,17 +2,40 @@ const http = require('http');
 const https = require('https');
 const fs = require('fs');
 const path = require('path');
+const { MongoClient, ServerApiVersion, ObjectId } = require('mongodb');
+require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
 
 const PORT = process.env.PORT || 3000;
+const HOST = process.env.HOST || '127.0.0.1';
+const CMC_BASE_URL = process.env.CMC_BASE_URL || 'https://pro-api.coinmarketcap.com';
 const API_KEY = process.env.CMC_API_KEY || '';
+const NEWS_API_URL = process.env.NEWS_API_URL || 'https://api.marketaux.com/v1/news/all';
+const NEWS_API_TOKEN = process.env.NEWS_API_TOKEN || '';
+const NEWS_COUNTRIES = process.env.NEWS_COUNTRIES || 'us';
+const NEWS_PUBLISHED_AFTER = process.env.NEWS_PUBLISHED_AFTER || '2025-12-12T20:28';
+const FX_API_URL = process.env.CURRENCY_API_URL || 'https://api.freecurrencyapi.com/v1/latest';
+const FX_API_KEY = process.env.CURRENCY_API_KEY || '';
+const MONGODB_URI = process.env.MONGODB_URI || '';
+const MONGODB_DB = process.env.MONGODB_DB || 'crypto';
+const mongoOptions = {
+  serverApi: {
+    version: ServerApiVersion.v1,
+    strict: true,
+    deprecationErrors: true,
+  },
+};
+let mongoClient;
+let mongoClientPromise;
+const FRONTEND_DIR = path.join(__dirname, '..', 'frontend');
 
-const API_URL = new URL(
-  'https://pro-api.coinmarketcap.com/v1/cryptocurrency/listings/latest?start=1&limit=100&sort=market_cap&cryptocurrency_type=all&tag=all'
-);
-const INFO_URL = 'https://pro-api.coinmarketcap.com/v2/cryptocurrency/info';
-const QUOTES_URL = 'https://pro-api.coinmarketcap.com/v2/cryptocurrency/quotes/latest';
-const DATA_DIR = path.join(__dirname, 'data');
-const PORTFOLIO_FILE = path.join(DATA_DIR, 'portfolio.json');
+const API_URL = new URL('/v1/cryptocurrency/listings/latest', CMC_BASE_URL);
+API_URL.searchParams.set('start', '1');
+API_URL.searchParams.set('limit', '100');
+API_URL.searchParams.set('sort', 'market_cap');
+API_URL.searchParams.set('cryptocurrency_type', 'all');
+API_URL.searchParams.set('tag', 'all');
+const INFO_URL = new URL('/v2/cryptocurrency/info', CMC_BASE_URL);
+const QUOTES_URL = new URL('/v2/cryptocurrency/quotes/latest', CMC_BASE_URL);
 
 const CONTENT_TYPE = {
   '.html': 'text/html; charset=UTF-8',
@@ -28,6 +51,166 @@ const sendJson = (res, statusCode, payload) => {
   res.writeHead(statusCode, { 'Content-Type': 'application/json; charset=UTF-8' });
   res.end(JSON.stringify(payload));
 };
+
+const toObjectId = (value) => {
+  try {
+    return new ObjectId(String(value));
+  } catch {
+    return null;
+  }
+};
+
+const getPortfolioCollection = async () => {
+  if (!MONGODB_URI) {
+    throw new Error('Missing MONGODB_URI environment variable');
+  }
+
+  if (!mongoClient) {
+    mongoClient = new MongoClient(MONGODB_URI, mongoOptions);
+  }
+
+  if (!mongoClientPromise) {
+    mongoClientPromise = mongoClient.connect().catch((err) => {
+      mongoClientPromise = null;
+      throw err;
+    });
+  }
+
+  await mongoClientPromise;
+
+  return mongoClient.db(MONGODB_DB).collection('portfolio');
+};
+
+const formatPortfolioEntry = (doc) => ({
+  id: doc._id.toString(),
+  coinId: doc.coinId,
+  name: doc.name,
+  symbol: doc.symbol,
+  amount: doc.amount,
+  buyPrice: doc.buyPrice,
+  createdAt: doc.createdAt,
+  updatedAt: doc.updatedAt,
+});
+
+const readPortfolio = async () => {
+  const collection = await getPortfolioCollection();
+  const docs = await collection.find({}).sort({ createdAt: 1 }).toArray();
+  return docs.map(formatPortfolioEntry);
+};
+
+const createPortfolioEntry = async (entry) => {
+  const collection = await getPortfolioCollection();
+  const now = new Date().toISOString();
+  const doc = { ...entry, createdAt: now, updatedAt: now };
+  const result = await collection.insertOne(doc);
+  return formatPortfolioEntry({ ...doc, _id: result.insertedId });
+};
+
+const updatePortfolioEntry = async (id, updates) => {
+  const collection = await getPortfolioCollection();
+  const objectId = toObjectId(id);
+  if (!objectId) return null;
+
+  const result = await collection.findOneAndUpdate(
+    { _id: objectId },
+    { $set: { ...updates, updatedAt: new Date().toISOString() } },
+    { returnDocument: 'after' }
+  );
+
+  return result.value ? formatPortfolioEntry(result.value) : null;
+};
+
+const deletePortfolioEntry = async (id) => {
+  const collection = await getPortfolioCollection();
+  const objectId = toObjectId(id);
+  if (!objectId) return false;
+
+  const result = await collection.deleteOne({ _id: objectId });
+  return result.deletedCount === 1;
+};
+
+const fetchCurrencyRates = () =>
+  new Promise((resolve, reject) => {
+    if (!FX_API_KEY) {
+      reject(new Error('Missing CURRENCY_API_KEY environment variable'));
+      return;
+    }
+
+    const url = new URL(FX_API_URL);
+    url.searchParams.set('apikey', FX_API_KEY);
+    url.searchParams.set('base_currency', 'USD');
+
+    const request = https.request(url, { method: 'GET' }, (apiRes) => {
+      let raw = '';
+      apiRes.on('data', (chunk) => {
+        raw += chunk;
+      });
+      apiRes.on('end', () => {
+        if (apiRes.statusCode >= 400) {
+          reject(new Error(`Currency API responded with ${apiRes.statusCode}: ${raw}`));
+          return;
+        }
+        try {
+          resolve(JSON.parse(raw));
+        } catch (err) {
+          reject(err);
+        }
+      });
+    });
+
+    request.setTimeout(10000, () => {
+      request.destroy();
+      reject(new Error('Currency request timed out'));
+    });
+
+    request.on('error', reject);
+    request.end();
+  });
+
+const buildNewsUrl = () => {
+  const url = new URL(NEWS_API_URL);
+  url.searchParams.set('countries', NEWS_COUNTRIES);
+  url.searchParams.set('filter_entities', 'true');
+  url.searchParams.set('limit', '10');
+  url.searchParams.set('published_after', NEWS_PUBLISHED_AFTER);
+  url.searchParams.set('api_token', NEWS_API_TOKEN);
+  return url;
+};
+
+const fetchNews = () =>
+  new Promise((resolve, reject) => {
+    if (!NEWS_API_TOKEN) {
+      reject(new Error('Missing NEWS_API_TOKEN environment variable'));
+      return;
+    }
+
+    const url = buildNewsUrl();
+    const request = https.request(url, { method: 'GET' }, (apiRes) => {
+      let raw = '';
+      apiRes.on('data', (chunk) => {
+        raw += chunk;
+      });
+      apiRes.on('end', () => {
+        if (apiRes.statusCode >= 400) {
+          reject(new Error(`News API responded with ${apiRes.statusCode}: ${raw}`));
+          return;
+        }
+        try {
+          resolve(JSON.parse(raw));
+        } catch (err) {
+          reject(err);
+        }
+      });
+    });
+
+    request.setTimeout(10000, () => {
+      request.destroy();
+      reject(new Error('News request timed out'));
+    });
+
+    request.on('error', reject);
+    request.end();
+  });
 
 const readBodyJson = (req) =>
   new Promise((resolve, reject) => {
@@ -52,21 +235,6 @@ const readBodyJson = (req) =>
     });
     req.on('error', reject);
   });
-
-const readPortfolio = async () => {
-  try {
-    const data = await fs.promises.readFile(PORTFOLIO_FILE, 'utf8');
-    return JSON.parse(data);
-  } catch (err) {
-    if (err.code === 'ENOENT') return [];
-    throw err;
-  }
-};
-
-const writePortfolio = async (items) => {
-  await fs.promises.mkdir(DATA_DIR, { recursive: true });
-  await fs.promises.writeFile(PORTFOLIO_FILE, JSON.stringify(items, null, 2));
-};
 
 const cmcRequest = (url) =>
   new Promise((resolve, reject) => {
@@ -120,13 +288,13 @@ const fetchCryptocurrencies = () =>
   });
 
 const fetchCoinInfo = (id) => {
-  const url = new URL(INFO_URL);
+  const url = new URL(INFO_URL.href);
   url.searchParams.append('id', id);
   return cmcRequest(url);
 };
 
 const fetchCoinQuotes = (id) => {
-  const url = new URL(QUOTES_URL);
+  const url = new URL(QUOTES_URL.href);
   url.searchParams.append('id', id);
   url.searchParams.append('convert', 'USD');
   return cmcRequest(url);
@@ -158,10 +326,11 @@ const buildSparkline = (price, quote) => {
 };
 
 const serveStatic = (req, res, pathname) => {
-  const publicDir = path.join(__dirname, 'public');
-  const safePath = path.normalize(path.join(publicDir, pathname === '/' ? 'index.html' : pathname));
+  const safePath = path.normalize(
+    path.join(FRONTEND_DIR, pathname === '/' ? 'index.html' : pathname)
+  );
 
-  if (!safePath.startsWith(publicDir)) {
+  if (!safePath.startsWith(FRONTEND_DIR)) {
     res.writeHead(403);
     res.end('Forbidden');
     return;
@@ -210,6 +379,37 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  if (url.pathname === '/api/rates' && req.method === 'GET') {
+    try {
+      const payload = await fetchCurrencyRates();
+      sendJson(res, 200, { data: payload.data || {} });
+    } catch (err) {
+      console.error(err);
+      sendJson(res, 500, { message: 'Unable to fetch currency rates', error: err.message });
+    }
+    return;
+  }
+
+  if (url.pathname === '/api/news' && req.method === 'GET') {
+    try {
+      const payload = await fetchNews();
+      const articles = (payload.data || []).map((item) => ({
+        id: item.uuid || item.id || item.url,
+        title: item.title,
+        description: item.description,
+        url: item.url,
+        source: item.source || item.source_domain,
+        publishedAt: item.published_at,
+        imageUrl: item.image_url,
+      }));
+      sendJson(res, 200, { data: articles });
+    } catch (err) {
+      console.error(err);
+      sendJson(res, 500, { message: 'Unable to fetch news', error: err.message });
+    }
+    return;
+  }
+
   if (url.pathname === '/api/portfolio' && req.method === 'GET') {
     try {
       const items = await readPortfolio();
@@ -235,19 +435,13 @@ const server = http.createServer(async (req, res) => {
         return;
       }
 
-      const items = await readPortfolio();
-      const entry = {
-        id: `p_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
+      const entry = await createPortfolioEntry({
         coinId,
         name,
         symbol,
         amount,
         buyPrice,
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      };
-      items.push(entry);
-      await writePortfolio(items);
+      });
       sendJson(res, 201, entry);
     } catch (err) {
       console.error(err);
@@ -308,24 +502,19 @@ const server = http.createServer(async (req, res) => {
     const entryId = portfolioMatch[1];
     try {
       const body = await readBodyJson(req);
-      const items = await readPortfolio();
-      const idx = items.findIndex((it) => it.id === entryId);
-      if (idx === -1) {
+      const updates = {};
+      if (body.coinId !== undefined) updates.coinId = Number(body.coinId) || 0;
+      if (body.name !== undefined) updates.name = String(body.name).trim();
+      if (body.symbol !== undefined) updates.symbol = String(body.symbol).trim();
+      if (body.amount !== undefined) updates.amount = Number(body.amount) || 0;
+      if (body.buyPrice !== undefined) updates.buyPrice = Number(body.buyPrice) || 0;
+
+      const updated = await updatePortfolioEntry(entryId, updates);
+      if (!updated) {
         sendJson(res, 404, { message: 'Portfolio entry not found' });
         return;
       }
-      const current = items[idx];
-      const updated = {
-        ...current,
-        coinId: body.coinId ? Number(body.coinId) : current.coinId,
-        name: body.name ? String(body.name).trim() : current.name,
-        symbol: body.symbol ? String(body.symbol).trim() : current.symbol,
-        amount: body.amount !== undefined ? Number(body.amount) || 0 : current.amount,
-        buyPrice: body.buyPrice !== undefined ? Number(body.buyPrice) || 0 : current.buyPrice,
-        updatedAt: new Date().toISOString(),
-      };
-      items[idx] = updated;
-      await writePortfolio(items);
+
       sendJson(res, 200, updated);
     } catch (err) {
       console.error(err);
@@ -337,13 +526,11 @@ const server = http.createServer(async (req, res) => {
   if (portfolioMatch && req.method === 'DELETE') {
     const entryId = portfolioMatch[1];
     try {
-      const items = await readPortfolio();
-      const next = items.filter((it) => it.id !== entryId);
-      if (next.length === items.length) {
+      const deleted = await deletePortfolioEntry(entryId);
+      if (!deleted) {
         sendJson(res, 404, { message: 'Portfolio entry not found' });
         return;
       }
-      await writePortfolio(next);
       sendJson(res, 204, {});
     } catch (err) {
       console.error(err);
@@ -355,6 +542,6 @@ const server = http.createServer(async (req, res) => {
   serveStatic(req, res, url.pathname);
 });
 
-server.listen(PORT, () => {
-  console.log(`Crypto server running on http://localhost:${PORT}`);
+server.listen(PORT, HOST, () => {
+  console.log(`Crypto server running on http://${HOST}:${PORT}`);
 });
