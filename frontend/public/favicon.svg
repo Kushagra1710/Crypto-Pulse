@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">
+  <!-- Dollar Sign Circle -->
+  <circle cx="60" cy="60" r="35" fill="none" stroke="#2d1b52" stroke-width="3"/>
+  <text x="60" y="75" font-size="40" fill="#2d1b52" text-anchor="middle" font-family="Arial">$</text>
+  
+  <!-- Globe -->
+  <circle cx="120" cy="60" r="35" fill="none" stroke="#2d1b52" stroke-width="3"/>
+  <ellipse cx="120" cy="60" rx="15" ry="35" fill="none" stroke="#2d1b52" stroke-width="2"/>
+  <ellipse cx="120" cy="60" rx="25" ry="35" fill="none" stroke="#2d1b52" stroke-width="2"/>
+  <ellipse cx="120" cy="60" rx="35" ry="15" fill="none" stroke="#2d1b52" stroke-width="2"/>
+  <ellipse cx="120" cy="60" rx="35" ry="25" fill="none" stroke="#2d1b52" stroke-width="2"/>
+  
+  <!-- CEX -->
+  <text x="100" y="160" font-size="50" fill="#2d1b52" text-anchor="middle" font-family="Arial, sans-serif" font-weight="700">
+    CEX
+  </text>
+</svg>

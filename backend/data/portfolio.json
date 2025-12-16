@@ -1,0 +1,22 @@
+[
+  {
+    "id": "p_mj0gp6se_0mmvp",
+    "coinId": 1,
+    "name": "Bitcoin",
+    "symbol": "BTC",
+    "amount": 0.5,
+    "buyPrice": 40000,
+    "createdAt": "2025-12-10T20:28:43.550Z",
+    "updatedAt": "2025-12-10T20:28:43.551Z"
+  },
+  {
+    "id": "p_mj0gqyzz_48h7p",
+    "coinId": 1958,
+    "name": "TRON",
+    "symbol": "TRX",
+    "amount": 10,
+    "buyPrice": 20000,
+    "createdAt": "2025-12-10T20:30:06.767Z",
+    "updatedAt": "2025-12-10T20:30:06.767Z"
+  }
+]

@@ -4,10 +4,20 @@
   "private": true,
   "description": "Simple cryptocurrency listings site using CoinMarketCap API",
   "scripts": {
-    "start": "node backend/server.js"
+    "start": "node backend/server.js",
+    "dev": "concurrently \"npm run server\" \"npm run client\"",
+    "server": "node backend/server.js",
+    "client": "cd frontend && npm run dev",
+    "build": "cd frontend && npm run build",
+    "build:frontend": "cd frontend && npm run build"
   },
   "dependencies": {
+    "@supabase/supabase-js": "^2.87.3",
     "dotenv": "^16.4.5",
+    "firebase": "^12.6.0",
     "mongodb": "^7.0.0"
+  },
+  "devDependencies": {
+    "concurrently": "^8.2.2"
   }
 }

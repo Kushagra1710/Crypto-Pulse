@@ -3,6 +3,7 @@ const https = require('https');
 const fs = require('fs');
 const path = require('path');
 const { MongoClient, ServerApiVersion, ObjectId } = require('mongodb');
+const { createClient } = require('@supabase/supabase-js');
 require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
 
 const PORT = process.env.PORT || 3000;
@@ -17,6 +18,27 @@ const FX_API_URL = process.env.CURRENCY_API_URL || 'https://api.freecurrencyapi.
 const FX_API_KEY = process.env.CURRENCY_API_KEY || '';
 const MONGODB_URI = process.env.MONGODB_URI || '';
 const MONGODB_DB = process.env.MONGODB_DB || 'crypto';
+const SUPABASE_URL = process.env.SUPABASE_URL;
+const SUPABASE_KEY = process.env.SUPABASE_KEY;
+const FINNHUB_API_KEY = process.env.FINNHUB_API_KEY || 'd50qqshr01qm94qnmd6gd50qqshr01qm94qnmd70';
+const FINNHUB_FALLBACK_KEY = 'd50qqshr01qm94qnmd6gd50qqshr01qm94qnmd70';
+const FINNHUB_BASE_URL = process.env.FINNHUB_BASE_URL || 'https://finnhub.io';
+const DEFAULT_STOCK_SYMBOLS = (process.env.STOCK_SYMBOLS ||
+  'AAPL,MSFT,GOOGL,NVDA,AMZN,META,TSLA,BRK.B,AVGO,LLY,JPM,V,MA,HD,COST,KO,PEP,NFLX,ADBE,CRM'
+).split(',').map((s) => s.trim()).filter(Boolean);
+const STOCK_SYMBOL_CACHE_MS = 60 * 60 * 1000;
+let cachedStockSymbols = null;
+let cachedStockSymbolsFetchedAt = 0;
+const FINNHUB_NEWS_CATEGORY = process.env.FINNHUB_NEWS_CATEGORY || 'general';
+
+// Initialize Supabase client
+let supabase;
+if (SUPABASE_URL && SUPABASE_KEY) {
+  supabase = createClient(SUPABASE_URL, SUPABASE_KEY);
+} else {
+  console.warn('Supabase credentials missing. User profile features may not work.');
+}
+
 const mongoOptions = {
   serverApi: {
     version: ServerApiVersion.v1,
@@ -60,7 +82,7 @@ const toObjectId = (value) => {
   }
 };
 
-const getPortfolioCollection = async () => {
+const getMongoDb = async () => {
   if (!MONGODB_URI) {
     throw new Error('Missing MONGODB_URI environment variable');
   }
@@ -77,12 +99,20 @@ const getPortfolioCollection = async () => {
   }
 
   await mongoClientPromise;
-
-  return mongoClient.db(MONGODB_DB).collection('portfolio');
+  return mongoClient.db(MONGODB_DB);
 };
+
+const getPortfolioCollection = async () => {
+  const db = await getMongoDb();
+  return db.collection('portfolio');
+};
+
+// Removed getUsersCollection as we are now using Supabase for user profiles
 
 const formatPortfolioEntry = (doc) => ({
   id: doc._id.toString(),
+  uid: doc.uid,
+  type: doc.type || 'crypto',
   coinId: doc.coinId,
   name: doc.name,
   symbol: doc.symbol,
@@ -92,9 +122,10 @@ const formatPortfolioEntry = (doc) => ({
   updatedAt: doc.updatedAt,
 });
 
-const readPortfolio = async () => {
+const readPortfolio = async (uid) => {
   const collection = await getPortfolioCollection();
-  const docs = await collection.find({}).sort({ createdAt: 1 }).toArray();
+  const query = uid ? { uid } : {};
+  const docs = await collection.find(query).sort({ createdAt: 1 }).toArray();
   return docs.map(formatPortfolioEntry);
 };
 
@@ -127,6 +158,95 @@ const deletePortfolioEntry = async (id) => {
 
   const result = await collection.deleteOne({ _id: objectId });
   return result.deletedCount === 1;
+};
+
+const createUserProfile = async (profileData) => {
+  if (!supabase) {
+    throw new Error('Supabase client not initialized');
+  }
+
+  const now = new Date().toISOString();
+  const { data, error } = await supabase
+    .from('profiles')
+    .insert([
+      {
+        uid: profileData.uid,
+        email: profileData.email,
+        name: profileData.name,
+        phone: profileData.phone || '',
+        address: profileData.address || '',
+        dob: profileData.dob || '',
+        gender: profileData.gender || '',
+        nickname: profileData.nickname || '',
+        profession: profileData.profession || '',
+        experience: profileData.experience || '',
+        goal: profileData.goal || '',
+        profile_photo: profileData.profilePhoto || '👤',
+        created_at: now,
+        updated_at: now,
+      },
+    ])
+    .select();
+
+  if (error) {
+    console.error('Error creating user profile in Supabase:', error);
+    throw error;
+  }
+
+  const user = data[0];
+  return {
+    uid: user.uid,
+    email: user.email,
+    name: user.name,
+    phone: user.phone,
+    address: user.address,
+    dob: user.dob,
+    gender: user.gender,
+    nickname: user.nickname,
+    profession: user.profession,
+    experience: user.experience,
+    goal: user.goal,
+    profilePhoto: user.profile_photo,
+  };
+};
+
+const getUserProfile = async (uid) => {
+  if (!supabase) {
+    throw new Error('Supabase client not initialized');
+  }
+
+  const { data, error } = await supabase
+    .from('profiles')
+    .select('*')
+    .eq('uid', uid)
+    .single();
+
+  if (error) {
+    console.error('Error fetching user profile from Supabase:', error);
+    // If the error is "PGRST116" (JSON object returned 0 results), it means not found.
+    // We should return null in that case.
+    if (error.code === 'PGRST116') {
+      return null;
+    }
+    throw new Error(error.message);
+  }
+
+  if (!data) return null;
+
+  return {
+    uid: data.uid,
+    email: data.email,
+    name: data.name,
+    phone: data.phone || '',
+    address: data.address || '',
+    dob: data.dob || '',
+    gender: data.gender || '',
+    nickname: data.nickname || '',
+    profession: data.profession || '',
+    experience: data.experience || '',
+    goal: data.goal || '',
+    profilePhoto: data.profile_photo || '👤',
+  };
 };
 
 const fetchCurrencyRates = () =>
@@ -211,6 +331,76 @@ const fetchNews = () =>
     request.on('error', reject);
     request.end();
   });
+
+const finnhubRequest = (pathname, params = {}, apiKey = FINNHUB_API_KEY) =>
+  new Promise((resolve, reject) => {
+    if (!apiKey) {
+      reject(new Error('Missing FINNHUB_API_KEY environment variable'));
+      return;
+    }
+
+    const url = new URL(pathname, FINNHUB_BASE_URL);
+    Object.entries(params || {}).forEach(([key, value]) => {
+      if (value !== undefined && value !== null && value !== '') {
+        url.searchParams.set(key, value);
+      }
+    });
+    url.searchParams.set('token', apiKey);
+
+    const request = https.request(url, { method: 'GET' }, (apiRes) => {
+      let raw = '';
+      apiRes.on('data', (chunk) => {
+        raw += chunk;
+      });
+      apiRes.on('end', () => {
+        if (apiRes.statusCode >= 400) {
+          reject(new Error(`Finnhub responded with ${apiRes.statusCode}: ${raw}`));
+          return;
+        }
+        try {
+          resolve(JSON.parse(raw || '{}'));
+        } catch (err) {
+          reject(err);
+        }
+      });
+    });
+
+    request.setTimeout(10000, () => {
+      request.destroy();
+      reject(new Error('Finnhub request timed out'));
+    });
+
+    request.on('error', reject);
+    request.end();
+  });
+
+const fetchStockSymbols = (exchange = 'US') => finnhubRequest('/api/v1/stock/symbol', { exchange });
+const fetchStockQuote = (symbol) => finnhubRequest('/api/v1/quote', { symbol });
+const fetchStockMetrics = (symbol) => finnhubRequest('/api/v1/stock/metric', { symbol, metric: 'all' });
+const fetchStockNews = () => finnhubRequest('/api/v1/news', { category: FINNHUB_NEWS_CATEGORY });
+
+const fetchStockNewsFallback = async () => {
+  // Try with the fallback key using built-in fetch as an extra safety net
+  const url = new URL('/api/v1/news', FINNHUB_BASE_URL);
+  url.searchParams.set('category', FINNHUB_NEWS_CATEGORY);
+  url.searchParams.set('token', FINNHUB_FALLBACK_KEY);
+  const res = await fetch(url, { method: 'GET' });
+  if (!res.ok) {
+    throw new Error(`Finnhub fallback responded with ${res.status}`);
+  }
+  return res.json();
+};
+
+const getCachedStockSymbols = async (exchange = 'US') => {
+  const now = Date.now();
+  if (cachedStockSymbols && now - cachedStockSymbolsFetchedAt < STOCK_SYMBOL_CACHE_MS) {
+    return cachedStockSymbols;
+  }
+  const payload = await fetchStockSymbols(exchange);
+  cachedStockSymbols = payload || [];
+  cachedStockSymbolsFetchedAt = now;
+  return cachedStockSymbols;
+};
 
 const readBodyJson = (req) =>
   new Promise((resolve, reject) => {
@@ -379,6 +569,179 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  if (url.pathname === '/api/stock-news' || url.pathname === '/api/stock-news/') {
+    if (req.method !== 'GET') {
+      sendJson(res, 405, { message: 'Method not allowed' });
+      return;
+    }
+    try {
+      let payload;
+      try {
+        payload = await fetchStockNews();
+      } catch (primaryErr) {
+        console.error('Primary stock news fetch failed:', primaryErr.message || primaryErr);
+        if (FINNHUB_API_KEY !== FINNHUB_FALLBACK_KEY) {
+          try {
+            payload = await finnhubRequest('/api/v1/news', { category: FINNHUB_NEWS_CATEGORY }, FINNHUB_FALLBACK_KEY);
+          } catch (secondaryErr) {
+            console.error('Secondary stock news fetch failed:', secondaryErr.message || secondaryErr);
+            payload = await fetchStockNewsFallback();
+          }
+        } else {
+          payload = await fetchStockNewsFallback();
+        }
+      }
+      const articles = (payload || []).map((item) => ({
+        id: item.id || item.image || item.headline,
+        title: item.headline,
+        description: item.summary,
+        url: item.url,
+        source: item.source,
+        publishedAt: item.datetime ? new Date(item.datetime * 1000).toISOString() : null,
+        imageUrl: item.image,
+      }));
+      sendJson(res, 200, { data: articles });
+    } catch (err) {
+      console.error(err);
+      sendJson(res, 500, { message: 'Unable to fetch stock news', error: err.message });
+    }
+    return;
+  }
+
+  if (url.pathname === '/api/stocks' && req.method === 'GET') {
+    try {
+      const symbolsParam = url.searchParams.get('symbols');
+      const requestedSymbols = symbolsParam
+        ? symbolsParam.split(',').map((s) => s.trim()).filter(Boolean)
+        : DEFAULT_STOCK_SYMBOLS;
+
+      const symbolDirectory = await getCachedStockSymbols().catch((err) => {
+        console.error('Error loading stock symbol directory:', err.message || err);
+        return [];
+      });
+      const symbolMap = new Map();
+      (symbolDirectory || []).forEach((item) => {
+        const key = item.symbol || item.displaySymbol;
+        if (key) symbolMap.set(key, item);
+      });
+
+      const rows = await Promise.all(
+        requestedSymbols.map(async (symbol, index) => {
+          try {
+            const [quote, metrics] = await Promise.all([
+              fetchStockQuote(symbol),
+              fetchStockMetrics(symbol),
+            ]);
+            const metricData = metrics?.metric || metrics?.data?.metric || {};
+            const marketCap = Number(metricData.marketCapitalization) || null;
+            const volume =
+              Number(metricData['10DayAverageTradingVolume']) ||
+              Number(metricData['3MonthAverageTradingVolume']) ||
+              null;
+            const shares =
+              Number(metricData.sharesOutstanding) ||
+              Number(metricData.shareOutstanding) ||
+              Number(metricData.totalSharesOutstanding) ||
+              null;
+            const nameEntry = symbolMap.get(symbol);
+            const name = nameEntry?.description || nameEntry?.displaySymbol || symbol;
+            return {
+              id: symbol,
+              symbol,
+              name,
+              rank: index + 1,
+              price: typeof quote?.c === 'number' ? quote.c : null,
+              change24h:
+                typeof quote?.dp === 'number'
+                  ? quote.dp
+                  : typeof quote?.d === 'number' && typeof quote?.pc === 'number'
+                  ? (quote.d / quote.pc) * 100
+                  : null,
+              marketCap,
+              volume24h: volume,
+              supply: shares,
+              lastUpdated: quote?.t ? new Date(quote.t * 1000).toISOString() : null,
+              peRatio:
+                Number(metricData.peBasicExclExtraTTM) ||
+                Number(metricData.peTTM) ||
+                Number(metricData.peNormalizedAnnual) ||
+                null,
+              week52High: Number(metricData['52WeekHigh']) || null,
+              week52Low: Number(metricData['52WeekLow']) || null,
+              beta: Number(metricData.beta) || null,
+            };
+          } catch (err) {
+            console.error(`Error loading stock data for ${symbol}:`, err.message || err);
+            return null;
+          }
+        })
+      );
+
+      sendJson(res, 200, { data: rows.filter(Boolean) });
+    } catch (err) {
+      console.error(err);
+      sendJson(res, 500, { message: 'Unable to fetch stock listings', error: err.message });
+    }
+    return;
+  }
+
+  if (url.pathname.startsWith('/api/stocks/') && req.method === 'GET') {
+    const symbol = decodeURIComponent(url.pathname.replace('/api/stocks/', ''));
+    if (!symbol) {
+      sendJson(res, 400, { message: 'Missing stock symbol' });
+      return;
+    }
+    try {
+      const [quote, metrics, directory] = await Promise.all([
+        fetchStockQuote(symbol),
+        fetchStockMetrics(symbol),
+        getCachedStockSymbols().catch(() => []),
+      ]);
+      const metricData = metrics?.metric || metrics?.data?.metric || {};
+      const volume =
+        Number(metricData['10DayAverageTradingVolume']) ||
+        Number(metricData['3MonthAverageTradingVolume']) ||
+        null;
+      const shares =
+        Number(metricData.sharesOutstanding) ||
+        Number(metricData.shareOutstanding) ||
+        Number(metricData.totalSharesOutstanding) ||
+        null;
+      const nameEntry = (directory || []).find(
+        (item) => item.symbol === symbol || item.displaySymbol === symbol
+      );
+      const name = nameEntry?.description || nameEntry?.displaySymbol || symbol;
+      sendJson(res, 200, {
+        id: symbol,
+        symbol,
+        name,
+        price: typeof quote?.c === 'number' ? quote.c : null,
+        change24h:
+          typeof quote?.dp === 'number'
+            ? quote.dp
+            : typeof quote?.d === 'number' && typeof quote?.pc === 'number'
+            ? (quote.d / quote.pc) * 100
+            : null,
+        marketCap: Number(metricData.marketCapitalization) || null,
+        volume24h: volume,
+        supply: shares,
+        lastUpdated: quote?.t ? new Date(quote.t * 1000).toISOString() : null,
+        peRatio:
+          Number(metricData.peBasicExclExtraTTM) ||
+          Number(metricData.peTTM) ||
+          Number(metricData.peNormalizedAnnual) ||
+          null,
+        week52High: Number(metricData['52WeekHigh']) || null,
+        week52Low: Number(metricData['52WeekLow']) || null,
+        beta: Number(metricData.beta) || null,
+      });
+    } catch (err) {
+      console.error(err);
+      sendJson(res, 500, { message: 'Unable to fetch stock details', error: err.message });
+    }
+    return;
+  }
+
   if (url.pathname === '/api/rates' && req.method === 'GET') {
     try {
       const payload = await fetchCurrencyRates();
@@ -412,7 +775,12 @@ const server = http.createServer(async (req, res) => {
 
   if (url.pathname === '/api/portfolio' && req.method === 'GET') {
     try {
-      const items = await readPortfolio();
+      const uid = url.searchParams.get('uid');
+      if (!uid) {
+        sendJson(res, 400, { message: 'uid is required' });
+        return;
+      }
+      const items = await readPortfolio(uid);
       sendJson(res, 200, { data: items });
     } catch (err) {
       console.error(err);
@@ -424,18 +792,35 @@ const server = http.createServer(async (req, res) => {
   if (url.pathname === '/api/portfolio' && req.method === 'POST') {
     try {
       const body = await readBodyJson(req);
-      const coinId = Number(body.coinId);
+      const uid = body.uid;
+      const type = body.type || 'crypto';
       const name = (body.name || '').trim();
       const symbol = (body.symbol || '').trim();
       const amount = Number(body.amount) || 0;
       const buyPrice = Number(body.buyPrice) || 0;
+      
+      if (!uid) {
+        sendJson(res, 400, { message: 'uid is required' });
+        return;
+      }
 
-      if (!coinId || !name || !symbol) {
-        sendJson(res, 400, { message: 'coinId, name, and symbol are required' });
+      let coinId = null;
+      if (type === 'crypto') {
+        coinId = Number(body.coinId);
+        if (!coinId) {
+             sendJson(res, 400, { message: 'coinId is required for crypto' });
+             return;
+        }
+      }
+
+      if (!name || !symbol) {
+        sendJson(res, 400, { message: 'name and symbol are required' });
         return;
       }
 
       const entry = await createPortfolioEntry({
+        uid,
+        type,
         coinId,
         name,
         symbol,
@@ -535,6 +920,35 @@ const server = http.createServer(async (req, res) => {
     } catch (err) {
       console.error(err);
       sendJson(res, 500, { message: 'Unable to delete portfolio entry', error: err.message });
+    }
+    return;
+  }
+
+  if (url.pathname === '/api/users/profile' && req.method === 'POST') {
+    try {
+      const body = await readBodyJson(req);
+      const profile = await createUserProfile(body);
+      sendJson(res, 201, profile);
+    } catch (err) {
+      console.error(err);
+      sendJson(res, 500, { message: 'Unable to create user profile', error: err.message });
+    }
+    return;
+  }
+
+  const userProfileMatch = url.pathname.match(/^\/api\/users\/profile\/([A-Za-z0-9_-]+)$/);
+  if (userProfileMatch && req.method === 'GET') {
+    const uid = userProfileMatch[1];
+    try {
+      const profile = await getUserProfile(uid);
+      if (!profile) {
+        sendJson(res, 404, { message: 'User profile not found' });
+        return;
+      }
+      sendJson(res, 200, profile);
+    } catch (err) {
+      console.error(err);
+      sendJson(res, 500, { message: 'Unable to fetch user profile', error: err.message });
     }
     return;
   }

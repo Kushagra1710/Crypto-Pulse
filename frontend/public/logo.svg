@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600">
+  <!-- Dollar Sign Circle -->
+  <circle cx="300" cy="200" r="100" fill="none" stroke="#d0d0d0" stroke-width="3"/>
+  <text x="300" y="230" font-size="100" fill="#d0d0d0" text-anchor="middle" font-family="Arial">$</text>
+  
+  <!-- Globe -->
+  <circle cx="500" cy="200" r="100" fill="none" stroke="#d0d0d0" stroke-width="3"/>
+  <!-- Vertical lines on globe -->
+  <ellipse cx="500" cy="200" rx="30" ry="100" fill="none" stroke="#d0d0d0" stroke-width="2"/>
+  <ellipse cx="500" cy="200" rx="60" ry="100" fill="none" stroke="#d0d0d0" stroke-width="2"/>
+  <!-- Horizontal lines on globe -->
+  <ellipse cx="500" cy="200" rx="100" ry="30" fill="none" stroke="#d0d0d0" stroke-width="2"/>
+  <ellipse cx="500" cy="200" rx="100" ry="60" fill="none" stroke="#d0d0d0" stroke-width="2"/>
+  
+  <!-- CoinEquityX Text -->
+  <text x="400" y="400" font-size="80" fill="#2d1b52" text-anchor="middle" font-family="Arial, sans-serif" font-weight="300">
+    <tspan>C</tspan><tspan font-size="70">oin</tspan><tspan font-weight="700">E</tspan><tspan font-size="70">quity</tspan><tspan font-weight="700">X</tspan>
+  </text>
+  
+  <!-- Tagline -->
+  <text x="400" y="470" font-size="22" fill="#2d1b52" text-anchor="middle" font-family="Arial, sans-serif" letter-spacing="8">
+    TRANSFORMING FINANCE TOGETHER
+  </text>
+</svg>
